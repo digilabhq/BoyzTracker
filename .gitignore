@@ -1,0 +1,11 @@
+# Private deployment and setup files
+*.zip
+*.rules
+*.log
+.firebase/
+.firebaserc
+firebase.json
+node_modules/
+Open-The-Boyz.html
+*Private*Setup*
+The-Boyz-Spark/

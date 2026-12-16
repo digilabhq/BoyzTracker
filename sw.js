@@ -1,60 +1,8 @@
-const CACHE_NAME = 'boyz-tracker-v2.3.0';
-
-// Precache the app shell ONLY. cache.addAll is atomic — one missing hero
-// image would block the entire SW install. Heroes get cached at runtime
-// by the fetch handler below.
-const ASSETS = [
-  './',
-  './index.html',
-  './manifest.json',
-  './css/styles.css',
-  './js/app.js',
-  './js/config.js',
-  './js/auth.js',
-  './js/db.js',
-  './js/calendar.js',
-  './js/ui.js',
-  './images/icons/paw-blue.png',
-  './images/icons/paw-purple.png',
-  './images/icons/icon-192.png',
-  './images/icons/icon-512.png'
-];
-
-self.addEventListener('install', event => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then(cache => cache.addAll(ASSETS))
-  );
-  self.skipWaiting();
-});
-
-self.addEventListener('activate', event => {
-  event.waitUntil(
-    caches.keys().then(keys =>
-      Promise.all(keys.filter(k => k !== CACHE_NAME).map(k => caches.delete(k)))
-    )
-  );
-  self.clients.claim();
-});
-
-self.addEventListener('fetch', event => {
-  if (event.request.method !== 'GET') return;
-  if (event.request.url.includes('firebaseio.com') ||
-      event.request.url.includes('googleapis.com') ||
-      event.request.url.includes('gstatic.com')) return;
-
-  event.respondWith(
-    fetch(event.request)
-      .then(response => {
-        if (response.ok) {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then(cache => cache.put(event.request, clone));
-        }
-        return response;
-      })
-      .catch(() => caches.match(event.request))
-  );
-});
-
-self.addEventListener('message', event => {
-  if (event.data?.action === 'skipWaiting') self.skipWaiting();
-});
+const cacheName='the-boyz-shell-pages-1'
+const basic=['./','./index.html','./app.js','./firebase.js','./vault.js','./settings.js','./engine.js','./data.js','./mode.js','./book.css','./manifest.json','./icon.png','./icon-small.png','./art/park.webp','./fonts/Caveat_700Bold.ttf','./fonts/Caveat_400Regular.ttf','./fonts/Lora_400Regular.ttf','./fonts/Lora_700Bold.ttf']
+self.addEventListener('install',e=>e.waitUntil(caches.open(cacheName).then(c=>c.addAll(basic)).then(()=>self.skipWaiting())))
+self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>(k.startsWith('the-boyz-shell-')||k==='boyz-tracker-v2.3.0')&&k!==cacheName).map(k=>caches.delete(k)))).then(()=>self.clients.claim())))
+self.addEventListener('fetch',e=>{
+ if(e.request.method!=='GET'||!basic.some(f=>new URL(f,self.registration.scope).href===e.request.url))return
+ e.respondWith(fetch(e.request).then(async r=>{if(r.ok){const c=await caches.open(cacheName);await c.put(e.request,r.clone())}return r}).catch(()=>caches.match(e.request)))
+})
