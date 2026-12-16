@@ -1,5 +1,5 @@
-const cacheName='the-boyz-shell-pages-1'
-const basic=['./','./index.html','./app.js','./firebase.js','./vault.js','./settings.js','./engine.js','./data.js','./mode.js','./book.css','./manifest.json','./icon.png','./icon-small.png','./art/park.webp','./fonts/Caveat_700Bold.ttf','./fonts/Caveat_400Regular.ttf','./fonts/Lora_400Regular.ttf','./fonts/Lora_700Bold.ttf']
+const cacheName='the-boyz-shell-pages-4'
+const basic=['./','./index.html','./app.js?v=4','./firebase.js','./vault.js','./settings.js','./engine.js?v=4','./data.js','./mode.js','./book.css?v=4','./manifest.json','./icon.png','./icon-small.png','./art/park.webp','./fonts/Caveat_700Bold.ttf','./fonts/Caveat_400Regular.ttf','./fonts/Lora_400Regular.ttf','./fonts/Lora_700Bold.ttf']
 self.addEventListener('install',e=>e.waitUntil(caches.open(cacheName).then(c=>c.addAll(basic)).then(()=>self.skipWaiting())))
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>(k.startsWith('the-boyz-shell-')||k==='boyz-tracker-v2.3.0')&&k!==cacheName).map(k=>caches.delete(k)))).then(()=>self.clients.claim())))
 self.addEventListener('fetch',e=>{

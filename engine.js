@@ -12,22 +12,63 @@ export const name=p=>p==='rp'?'Dad':p==='vr'?'Mom':'Unassigned'
 export const month=(k,delta=0)=>new Date(Date.UTC(+k.slice(0,4),+k.slice(5,7)-1+delta,1)).toISOString().slice(0,10)
 export const dow=k=>new Date(num(k)*DAY).getUTCDay()
 export const birthday=k=>k.slice(5)==='09-03'&&k>='2018-09-03'?'Leo':k.slice(5)==='10-06'&&k>='2020-10-06'?'Benny':''
+// Dated changes override the original plan only from their first night forward.
+// A fixed period with owner '' is explicitly open. Manual nights take priority.
+export function periodAt(s,k){
+ const periods=s.schedule||[]
+ for(let i=periods.length-1;i>=0;i--)if(periods[i].from<=k)return periods[i]
+ return null
+}
+export function validSchedule(list){
+ return Array.isArray(list)&&list.every((p,i)=>p&&valid(p.from)&&p.from>='2000-01-01'&&p.from<='2100-12-31'&&
+  (!i||list[i-1].from<p.from)&&
+  ((p.kind==='fixed'&&['rp','vr',''].includes(p.owner))||(p.kind==='rotate'&&['rp','vr'].includes(p.owner))))
+}
+export function changeFrom(s,from,choice,kind='fixed'){
+ const schedule=[...(s.schedule||[]).filter(p=>p.from<from),{from,owner:choice,kind}]
+ if(!validSchedule(schedule))throw Error('Choose a valid start date and home.')
+ const patch={schedule}
+ // Replace date-specific assignments only when explicitly setting all nights.
+ // A restart of the rotation honors any exceptions added during the pause.
+ if(kind==='fixed')for(const k of keys(s)){
+  if(k<from||s[k]?.owner==null)continue
+  const {owner,...rest}=s[k]
+  patch[k]=Object.keys(rest).length?rest:null
+ }
+ return patch
+}
 export function rotation(s,k){
- const a=s.plan
+ const a=periodAt(s,k)||s.plan
  if(!a||k<a.from)return ''
- return Math.floor((num(k)-num(a.anchor))/14)%2===0?a.owner:other(a.owner)
+ if(a.kind==='fixed')return a.owner
+ return Math.floor((num(k)-num(a.anchor||a.from))/14)%2===0?a.owner:other(a.owner)
 }
 export function owner(s,k){return s[k]?.owner??rotation(s,k)}
 export function stay(s,k){
- const who=owner(s,k); let start=k,end=k
+ const who=owner(s,k)
+ let start=k,end=k
  if(who){
-  while(owner(s,add(start,-1))===who) start=add(start,-1)
-  while(owner(s,add(end,1))===who) end=add(end,1)
+  while(owner(s,add(start,-1))===who)start=add(start,-1)
+  // Jump across a constant interval. Never search night by night for an
+  // end that may not exist, even when approaching it from an earlier stay.
+  while(true){
+   const p=periodAt(s,end)
+   if(p?.kind==='fixed'&&p.owner===who){
+    const boundary=s.schedule.find(r=>r.from>end)?.from
+    const exception=keys(s).find(d=>d>end&&(!boundary||d<boundary)&&s[d]?.owner!=null&&s[d].owner!==who)
+    const stop=exception||boundary
+    if(!stop){end=null;break}
+    end=add(stop,-1)
+   }
+   const next=add(end,1)
+   if(owner(s,next)!==who)break
+   end=next
+  }
  }
- return {who,start,end,index:num(k)-num(start)+1,length:num(end)-num(start)+1,next:owner(s,add(end,1))}
+ return {who,start,end,index:num(k)-num(start)+1,length:end?num(end)-num(start)+1:null,next:end?owner(s,add(end,1)):''}
 }
 export const keys=s=>Object.keys(s).filter(valid).sort()
-export function first(s){return [s.plan?.from,...keys(s).filter(k=>s[k]?.owner!=null)].filter(Boolean).sort()[0]}
+export function first(s){return [s.plan?.from,s.schedule?.[0]?.from,...keys(s).filter(k=>s[k]?.owner!=null)].filter(Boolean).sort()[0]}
 export function count(s,from,to){
  const a={rp:0,vr:0,gaps:0}
  for(let i=num(from),last=num(to);i<=last;i++)a[owner(s,date(i))||'gaps']++

@@ -1,4 +1,4 @@
-import {date,valid,num,add,today,fmt,month,dow,owner,name,stay,stats,count,change,keys,birthday,artFor,rotation,first,fromLegacy} from './engine.js'
+import {date,valid,num,add,today,fmt,month,dow,owner,name,stay,stats,count,change,keys,birthday,artFor,rotation,first,fromLegacy,periodAt,changeFrom,validSchedule} from './engine.js?v=4'
 import {state as s,who,save,refresh,reset,api,original,onChange,hasLink,invite,forget} from './data.js'
 import {preview} from './mode.js'
 const $=x=>document.querySelector(x), main=$('main'),nav=$('nav'), modal=$('dialog')
@@ -90,14 +90,14 @@ function calendar(){
   const right=day===6||add(k,1)===end||owner(s,add(k,1))!==p
   grid+='<button data-act="day:'+k+'" class="day '+p+(left?' begin':'')+(right?' end':'')+(k===now?' today':'')+(k<now?' past':'')+'" style="grid-column:'+(day+1)+'" aria-label="'+fmt(k)+' · '+name(p)+(b?' · '+b+' birthday':'')+'"><span>'+Number(k.slice(8))+'</span><i>'+(b?'✦':notes(k).length?'•':'')+(bag.some(a=>a.day===k)?'♡':'')+'</i></button>'
  }
- const banner=st.who?'With '+name(st.who)+' · Night '+st.index+' of '+st.length:'Assign tonight'
+ const banner=st.who?'With '+name(st.who)+' · Night '+st.index+(st.end?' of '+st.length:' · No end date'):'Assign tonight'
  const next=st.next?name(st.next)+' picks up '+fmt(add(st.end,1)):'Plan the next stay'
  const t=count(s,shown,add(end,-1))
  return title('The Boyz')+showHero()+btn('day:'+now,banner,'ribbon')+
  (birthday(now)?'<div class="hand">Happy Birthday, '+birthday(now)+'!</div>':'')+
  '<section id="month"><div class="between">'+btn('prev',icon('left'),'','Previous month')+btn('jump',monthName(shown),'month')+btn('next',icon('right'),'','Next month')+'</div>'+grid+'</div></section>'+
  '<div class="legend">'+chip('rp',t.rp)+btn('today',thisMonth?'Today':'Back to today','mini')+chip('vr',t.vr)+'</div>'+
- (s.plan?btn('handoff',icon('dogs')+'<span>'+next+'</span>'+icon('right'),'pickup'):btn('plan','Set your 14-night rotation','primary'))+
+ scheduleRow(st,next)+
  '<div class="tools">'+btn('report','Month report')+btn('share','Share plan')+'</div>'
 }
 function balance(){
@@ -137,11 +137,11 @@ function noteRow(n={text:'',by:who}){
  return '<div class="note"><label>'+escape(n.by?name(n.by):'Note')+'<textarea rows="2" maxlength="4000" data-by="'+escape(n.by)+'" data-time="'+escape(n.at||'')+'" placeholder="Add a note…">'+escape(n.text)+'</textarea></label>'+btn('remove',icon('close'),'','Remove note')+'</div>'
 }
 function dayEditor(k){
- const p=owner(s,k),b=birthday(k)
+ const p=owner(s,k),b=birthday(k),fixed=periodAt(s,k)?.kind==='fixed'
  sheet('<h2>'+fmt(k,{dateStyle:'full'})+'</h2>'+(b?'<p class="hand">'+b+'’s birthday ✦</p>':'')+
  '<p>Where do they spend the night?</p><div class="tabs">'+[...roles,['','Open']].map(([id,t])=>btn('set:'+id,t,'choice '+id+(id===p?' selected':''))).join('')+'</div>'+
- '<small id="own" data-val="'+p+'">'+(s[k]?.owner!=null?'Manually assigned':'Following the rotation')+'</small>'+
- '<div class="tools">'+btn('set:base','Use rotation')+btn('range:'+k,'Edit a range')+'</div>'+
+ '<small id="own" data-val="'+p+'">'+(s[k]?.owner!=null?'Manually assigned':fixed?'Following the open-ended schedule':'Following the rotation')+'</small>'+
+ '<div class="tools">'+btn('set:base',fixed?'Use schedule':'Use rotation')+btn('range:'+k,'Edit a range')+'</div>'+
  '<div id="notes">'+notes(k).map(noteRow).join('')+'</div><div class="tools">'+btn('note','+ Note')+btn('attach:'+k,'+ Photo')+'</div>'+
  '<div class="thumbs">'+photos().filter(p=>p.day===k).map(p=>btn('photo:'+p.id,'<img src="'+escape(p.src)+'" alt="View photo">')).join('')+'</div>'+
  btn('saveDay:'+k,'Save night','primary')+btn('close','Cancel','secondary'))
@@ -165,25 +165,91 @@ let pending
 function proposal(patch,label,returnTo){
  const next={...s,...patch},ds=Object.keys(patch).sort(),years=[...new Set(ds.map(k=>k.slice(0,4)))]
  pending=patch
- sheet('<h2>What if?</h2><p>'+escape(label)+'</p>'+years.map(y=>diff(s,next,y)).join('')+'<p>The regular rotation stays in place. Notes and photos stay on their dates.</p>'+btn('apply','Save change','primary')+btn(returnTo,'Adjust dates','secondary')+btn('close','Discard'))
+ sheet('<h2>What if?</h2><p>'+escape(label)+'</p>'+years.map(y=>diff(s,next,y)).join('')+'<p>Only the selected nights change. Notes and photos stay on their dates.</p>'+btn('apply','Save change','primary')+btn(returnTo,'Adjust dates','secondary')+btn('close','Discard'))
 }
-function range(k){
- sheet('<h2>What if?</h2><p>Try different nights and compare the totals before saving.</p>'+dayInput('start','First night',k)+dayInput('end','Last night, inclusive',k)+'<label>Stay with<select id="assign">'+options([...roles,['base','Regular rotation'],['','Unassigned']],owner(s,k)||who)+'</select></label>'+btn('preview','See the balance','primary'))
+const fullDate=d=>fmt(d,{dateStyle:'medium'})
+const fixedText=p=>p.owner?'With '+name(p.owner):'Unassigned'
+const lastPeriod=()=>s.schedule?.[s.schedule.length-1]
+const planLabel=()=>lastPeriod()?.kind==='fixed'?'Resume rotation':s.schedule?.length?'Change rotation':'Set the rotation'
+function scheduleRow(st,next){
+ const last=lastPeriod()
+ if(last?.kind==='fixed'){
+  const when=last.from>now?' from '+fullDate(last.from):''
+  return '<div class="ongoing"><span>'+fixedText(last)+when+' · No end date</span>'+btn('plan','Resume rotation','mini')+'</div>'+
+   (st.next&&st.who?btn('handoff',next,'mini'):'')
+ }
+ const active=periodAt(s,now)
+ if(active?.kind==='fixed'&&last?.kind==='rotate'){
+  return btn('plan',fixedText(active)+' · Rotation resumes '+fullDate(last.from),'pickup resumeRow')
+ }
+ return (s.plan||last)?btn('handoff',icon('dogs')+'<span>'+next+'</span>'+icon('right'),'pickup'):btn('plan','Set your 14-night rotation','primary')
+}
+function range(k,choice=owner(s,k)||who,ongoing=false,end=k){
+ const normal=s.schedule?.length?'Follow schedule':'Regular rotation'
+ sheet('<h2>What if?</h2><p>Compare the totals before saving.</p>'+
+  dayInput('start','First night',k)+
+  '<label>Stay with<select id="assign">'+options([...roles,['','Unassigned'],['base',normal]],choice)+'</select></label>'+
+  '<label class="noEnd"><input id="noEnd" type="checkbox" '+(ongoing?'checked':'')+'><span>No end date</span></label>'+
+  '<div id="until">'+dayInput('end','Last night, inclusive',end)+'</div>'+
+  '<small id="rangeHint" aria-live="polite"></small>'+btn('preview','See the balance','primary'))
+ const sync=()=>{
+  const open=$('#noEnd').checked,assign=$('#assign'),first=$('#start')
+  $('#until').hidden=open;$('#end').disabled=open
+  assign.querySelector('[value="base"]').disabled=open
+  if(open&&assign.value==='base')assign.value=owner(s,first.value)||who
+  first.min=open?today():'2000-01-01'
+  $('#end').min=first.value||'2000-01-01'
+  if(first.value&&$('#end').value<first.value)$('#end').value=first.value
+  $('#rangeHint').textContent=open?(first.value<today()?'Choose today or a future night. Past nights stay unchanged.':
+   (assign.value?'The boys stay with '+name(assign.value):'Nights stay unassigned')+' until you change the schedule. You can still edit individual nights.'):''
+ }
+ for(const id of ['#start','#noEnd','#assign'])$(id).onchange=sync
+ sync()
+}
+let rangeDraft
+function reviewSchedule(from,choice,kind){
+ if(from<today())throw Error('Choose today or a future night to keep past nights unchanged.')
+ const fixed=kind==='fixed',patch=changeFrom(s,from,choice,kind)
+ const next={...s,...patch},year=from.slice(0,4)
+ const replaced=Object.keys(patch).length-1
+ const later=(s.schedule||[]).filter(p=>p.from>=from).length
+ const msg=(fixed?(choice?'With '+name(choice):'Unassigned')+' from '+fullDate(from)+' · No end date':
+  name(choice)+' starts on '+fullDate(from)+'. Alternate every 14 nights from then on.')
+ const warning=(replaced?'Replaces '+replaced+' manually assigned or open '+(replaced===1?'night':'nights')+'. ':'')+
+  (later?'Replaces '+later+' scheduled '+(later===1?'change':'changes')+' on or after this date.':'')
+ pending=patch
+ rangeDraft={from,choice,kind}
+ sheet('<h2>'+(fixed?'What if?':'Review rotation')+'</h2><p class="scheduleSummary">'+msg+'</p>'+
+  (warning?'<p class="scheduleAlert">'+warning+'</p>':'')+
+  diff(s,next,year)+(year<'2100'?diff(s,next,String(Number(year)+1)):'')+
+  '<small>'+(fixed?'The two-week rotation pauses. You can resume it later.':'Individual night edits still take priority.')+
+  ' Earlier nights, notes and photos stay unchanged.</small>'+
+  btn('saveSchedule',fixed?'Save change':'Start rotation','primary')+btn('adjustSchedule','Adjust','secondary')+btn('close','Discard'))
+}
+function restart(from,choice){
+ const last=lastPeriod()
+ const start=from||(last.from>now?last.from:now)
+ sheet('<h2>'+planLabel()+'</h2><p>Pick the first night of a new 14-night stay. Earlier nights will stay as recorded.</p>'+
+  dayInput('restart','First night',start)+'<label>First stay with<select id="parent">'+options(roles,choice||(last.owner? (last.owner==='rp'?'vr':'rp'):who))+'</select></label>'+
+  btn('reviewRestart','Review rotation','primary')+btn('close','Cancel','secondary'))
+ $('#restart').min=today()
 }
 function handoff(){
  const a=stay(s,now)
- if(!a.next)return range(a.who?add(a.end,1):now)
+ if(!a.who||!a.next||!a.end)return range(a.who&&a.end?add(a.end,1):now)
  const k=add(a.end,1),b=stay(s,k)
+ if(!b.end)return range(k,b.who,true)
  sheet('<h2>Move the handoff</h2>'+scene(b.who==='rp'?'to-dad':'to-mom')+'<p>'+name(b.who)+' picks up '+fmt(k)+'. The following handoff stays on '+fmt(add(b.end,1))+'.</p>'+dayInput('move','New pickup date',k)+btn('move:'+k,'Preview new stays','primary')+btn('share','Text the schedule','secondary'))
 }
 function setup(){
+ if(lastPeriod())return restart()
  const a=s.plan||{anchor:now,owner:who,from:now}
  sheet('<h2>Two-week rotation</h2><p>Choose a regular pickup date. The first night counts toward that home’s 14 nights.</p>'+dayInput('anchor','Regular pickup',a.anchor)+'<label>First stay with<select id="parent">'+options(roles,a.owner)+'</select></label>'+dayInput('from','Start counting on',a.from)+'<p>Dates before counting starts stay open unless recorded. Changing this rule recalculates all automatic nights. Manual choices stay in place.</p>'+btn('planSave','Review rotation','primary'))
 }
 function settings(){
  sheet('<h2>'+name(who)+'’s settings</h2><p>'+(preview?'Private tryout with sample nights. Changes stay in this browser.':'Shared calendar · Eastern time')+'</p>'+
  row('invite','Set up another device')+
- row('plan','Set the rotation')+row('art','Photos & illustrations')+row('journal','Search notes')+row('backup','Download backup')+row('restore','Restore or import')+
+ row('plan',planLabel())+row('art','Photos & illustrations')+row('journal','Search notes')+row('backup','Download backup')+row('restore','Restore or import')+
  row('legacy','Bring over the old calendar')+row('forgetPrompt','Forget this device')+row('lock','Lock calendar'))
 }
 function art(){
@@ -249,12 +315,13 @@ function journal(){
  $('#find').oninput=find;find()
 }
 function share(){
- const a=stay(s,now),text='Leo & Benny\n'+(a.who?name(a.who)+' · '+fmt(a.start)+' through the night of '+fmt(a.end)+(a.next?'\n'+name(a.next)+' picks up '+fmt(add(a.end,1)):''):'No stay planned for tonight.')
+ const a=stay(s,now),text='Leo & Benny\n'+(a.who?name(a.who)+' · '+fmt(a.start)+(a.end?' through the night of '+fmt(a.end):' onward · No end date')+(a.next?'\n'+name(a.next)+' picks up '+fmt(add(a.end,1)):''):(periodAt(s,now)?.kind==='fixed'&&!periodAt(s,now).owner?'Unassigned tonight. Rotation paused.':'No stay planned for tonight.'))
  sheet('<h2>Share the plan</h2><textarea id="msg" rows="5" aria-label="Message">'+escape(text)+'</textarea>'+btn('send','Share / copy','primary')+'<small>Review the text before sending.</small>')
 }
 function check(data){
  if(!data||typeof data!=='object')throw Error('Invalid backup.')
  for(const [k,v] of Object.entries(data)){
+  if(k==='schedule'){if(!validSchedule(v))throw Error('Invalid schedule changes.');continue}
   if(!/^(plan|\d{4}-\d\d-\d\d|[pfm]-[\w-]+)$/.test(k))throw Error('Unknown record.')
   if(!v)continue
   if(k==='plan'&&(!valid(v.anchor)||!valid(v.from)||!['rp','vr'].includes(v.owner)||v.from<'2000-01-01'))throw Error('Invalid schedule.')
@@ -300,7 +367,7 @@ async function act(action,el){
  if(a==='go'){const k=$('#jump').value+'-01';if(valid(k)&&k>='2000-01-01'&&k<='2100-12-01')return act('goto:'+k);throw Error('Choose a month.')}
  if(a==='day')return dayEditor(v)
  if(a==='set'){
-  const o=$('#own');o.dataset.val=v;o.dataset.changed=1;o.textContent=v==='base'?'Regular rotation':'Manual choice'
+  const o=$('#own');o.dataset.val=v;o.dataset.changed=1;o.textContent=v==='base'?'Following schedule':'Manual choice'
   modal.querySelectorAll('.choice').forEach(b=>b.classList.toggle('selected',b===el));return
  }
  if(a==='note'){$('#notes').insertAdjacentHTML('beforeend',noteRow());[...modal.querySelectorAll('textarea')].at(-1).focus();return}
@@ -319,10 +386,21 @@ async function act(action,el){
   return proposal(k<v?change(s,k,add(v,-1),following.who):change(s,v,add(k,-1),prior.who),name(following.who)+' picks up '+fmt(k)+'. '+(num(k)-num(prior.start))+' nights with '+name(prior.who)+', then '+(num(following.end)-num(k)+1)+' with '+name(following.who)+'.','handoff')
  }
  if(a==='what'||a==='range')return range(v||(period!=='life'&&period>now.slice(0,4)?period+'-01-01':now))
+ if(a==='adjustSchedule'){
+  const {from,choice,kind}=rangeDraft
+  return kind==='fixed'?range(from,choice,true):restart(from,choice)
+ }
+ if(a==='reviewRestart')return reviewSchedule(readDate('restart'),$('#parent').value,'rotate')
+ if(a==='saveSchedule'){
+  if(rangeDraft.from<today())throw Error('The day has changed. Please adjust the start date.')
+  return commit(pending,'Schedule saved')
+ }
  if(a==='preview'){
-  const x=readDate('start'),y=readDate('end'),p=$('#assign').value
+  const x=readDate('start'),p=$('#assign').value
+  if($('#noEnd').checked)return reviewSchedule(x,p,'fixed')
+  const y=readDate('end')
   if(y<x||num(y)-num(x)>365)throw Error('Pick a range of 1–366 nights in order.')
-  return proposal(change(s,x,y,p),fmt(x)+' – '+fmt(y)+' · '+(p==='base'?'Regular rotation':name(p)),'range:'+x)
+  return proposal(change(s,x,y,p),fmt(x)+' – '+fmt(y)+' · '+(p==='base'?'Follow schedule':name(p)),'range:'+x)
  }
  if(a==='plan')return setup()
  if(a==='planSave'){
@@ -357,7 +435,7 @@ async function act(action,el){
  if(a==='forgetPrompt')return sheet('<h2>Forget this device?</h2><p>You’ll need the private link again on this browser. Shared records stay in place.</p>'+btn('forget','Forget and lock','danger')+btn('close','Cancel'))
  if(a==='forget'){forget();return act('lock')}
  if(a==='lock'){
-  modal.close();modal.innerHTML='';active=false;undo=null;pending=null;query='';filter='all';page='calendar';shown=month(now);nav.hidden=true
+  modal.close();modal.innerHTML='';active=false;undo=null;pending=null;rangeDraft=null;query='';filter='all';page='calendar';shown=month(now);nav.hidden=true
   if(preview){main.innerHTML='<div class="login">'+title('The Boyz')+scene('park')+'<p>Private tryout · Sample nights</p>'+btn('resume','Reopen preview','primary')+'</div>';return}
   await reset();login();return
  }

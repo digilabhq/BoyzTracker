@@ -121,3 +121,15 @@ input[type=date]{appearance:none;min-height:48px}
 .tryPlan:before{content:"";position:absolute;inset:8px 0;background:#ffe4b9;border-radius:45% 28% 44% 39%;z-index:-1;transform:rotate(-3deg)}
 header{height:44px;padding-top:0}
 header+h1{margin-top:-6px}
+
+/* Ongoing stays */
+.noEnd{display:flex;align-items:center;gap:11px;cursor:pointer;min-height:46px;margin:8px 0;padding:10px 12px;border:1px solid var(--rule);border-radius:12px;background:#fffaf1}
+.noEnd:has(:checked){background:#ffe8c4;border-color:#ae5926}
+.noEnd input{width:21px;height:21px;flex:none;margin:0;padding:0;accent-color:var(--clay)}
+#rangeHint:not(:empty){padding:4px 6px 7px;line-height:1.45}
+.ongoing,.resumeRow{border-block:1px solid var(--rule);padding:8px 6px 2px;font-size:1rem;text-align:center}
+.ongoing span{display:block;font-weight:bold}
+.ongoing button{color:var(--clay);font-size:.92rem}
+.resumeRow{display:block;padding:12px 4px}
+.scheduleSummary{font-size:1.1rem;font-weight:bold}
+.scheduleAlert{background:#ffe8c4;color:#683712;border-radius:12px;font:500 .93rem/1.45 system-ui;padding:10px}
