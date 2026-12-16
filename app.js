@@ -248,7 +248,7 @@ function setup(){
 }
 function settings(){
  sheet('<h2>'+name(who)+'’s settings</h2><p>'+(preview?'Private tryout with sample nights. Changes stay in this browser.':'Shared calendar · Eastern time')+'</p>'+
- row('invite','Set up another device')+
+ row('invite',qrMark+' Set up another device')+
  row('plan',planLabel())+row('art','Photos & illustrations')+row('journal','Search notes')+row('backup','Download backup')+row('restore','Restore or import')+
  row('legacy','Bring over the old calendar')+row('forgetPrompt','Forget this device')+row('lock','Lock calendar'))
 }
@@ -339,14 +339,133 @@ function importData(data,replace=false){
  pending=patch
  sheet('<h2>Review import</h2><p>'+nights+' nights · '+pics+' photos</p><p>'+(replace?'This replaces the current calendar. Save a backup first.':'Only new dates and photos will be imported. Existing records keep priority.')+'</p>'+btn('backup','Download current backup','secondary')+btn('apply','Confirm import','primary')+btn('close','Cancel'))
 }
+const qrMark='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM6 6h1v1H6zm11 0h1v1h-1zM6 17h1v1H6zm8-4v4h3v4m-4 0h1m4-7h3v3m0 3v1"/></svg>'
+const loadQR=()=>import('./qr-tools.js?v=5')
+const setupRoot=()=>new URL('./',location.href).href
+function validLink(value){
+ const text=value.trim(),base=setupRoot()
+ return text.startsWith(base)&&/^(?:index\.html)?#pair=[A-Za-z0-9_-]{43}$/.test(text.slice(base.length))
+}
+async function displayQR(){
+ if(!active)return
+ const url=invite()
+ if(!validLink(url))throw Error('This browser no longer has its setup link. Use another paired device.')
+ sheet('<h2>Set up another device</h2><p>On the new device, scan this code with the camera, then enter your usual PIN.</p>'+
+  '<div class="qrCard"><canvas hidden id="pairCode" role="img" aria-label="Private calendar setup QR code"></canvas><small id="drawing">Preparing your code…</small></div>'+
+  '<small>Keep this code between the two of you. It can be reused.</small>'+
+  '<div class="tools">'+(navigator.share?btn('sendLink','Share link'):'')+btn('copyLink','Copy link')+'</div>'+btn('close','Done','primary'))
+ const canvas=$('#pairCode'),notice=$('#drawing')
+ try{
+  const {render}=await loadQR()
+  if(!active||!modal.open||!canvas.isConnected)return
+  render(canvas,url);canvas.hidden=false;notice.hidden=true
+ }catch{notice.textContent='QR unavailable. Copy the private link instead.'}
+}
+let scanner=null
+function stopCamera(){
+ const task=scanner
+ if(!task)return
+ scanner=null
+ clearTimeout(task.timer)
+ task.stream?.getTracks().forEach(t=>t.stop())
+ task.video.srcObject=null
+}
+function acceptLink(link){
+ if(!validLink(link))throw Error('Use the QR code from The Boyz → Settings → Set up another device.')
+ stopCamera()
+ if(modal.open)modal.close()
+ $('#pairing').value=link.trim()
+ $('#setupOptions').hidden=true
+ $('#readyPin').hidden=false
+ $('#signin').hidden=false
+ $('#warning').textContent=''
+ $('#pin').focus()
+}
+function readFrame(decode,ctx,source,w,h,limit){
+ if(!w||!h)return
+ const scale=Math.min(1,limit/Math.max(w,h))
+ const width=Math.max(1,Math.round(w*scale)),height=Math.max(1,Math.round(h*scale))
+ if(ctx.canvas.width!==width||ctx.canvas.height!==height){
+  ctx.canvas.width=width;ctx.canvas.height=height
+ }
+ ctx.drawImage(source,0,0,width,height)
+ return decode(ctx.getImageData(0,0,width,height))
+}
+async function scanCamera(){
+ if(active||!$('#setupOptions'))return
+ stopCamera()
+ sheet('<h2>Scan QR code</h2><p>Point your camera at the code on the other device.</p>'+
+  '<video id="qrVideo" autoplay muted playsinline aria-label="Camera preview"></video>'+
+  '<p id="camState" role="status">Waiting for the camera…</p>'+
+  btn('readImage','Choose a QR image','secondary')+btn('close','Cancel','mini'))
+ const video=$('#qrVideo'),status=$('#camState'),task={video}
+ scanner=task
+ const isCurrent=()=>scanner===task&&video.isConnected&&modal.open
+ const fail=msg=>{if(isCurrent()){stopCamera();video.hidden=true;status.textContent=msg}}
+ try{
+  if(!navigator.mediaDevices?.getUserMedia)return fail('Use your phone’s Camera app or choose a saved QR image.')
+  const stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280}}})
+  if(!isCurrent()){stream.getTracks().forEach(t=>t.stop());return}
+  task.stream=stream
+  video.muted=true;video.srcObject=stream
+  const [{decode}]=await Promise.all([loadQR(),video.play()])
+  if(!isCurrent())return
+  status.textContent='Fit the whole code in the frame.'
+  const ctx=document.createElement('canvas').getContext('2d',{willReadFrequently:true})
+  function tick(){
+   if(!isCurrent())return
+   try{
+    if(video.readyState>=2){
+     const link=readFrame(decode,ctx,video,video.videoWidth,video.videoHeight,800)
+     if(link&&validLink(link)){acceptLink(link);return}
+     if(link)status.textContent='That’s a different QR code. Try the private one from The Boyz.'
+    }
+    task.timer=setTimeout(tick,200)
+   }catch{fail('Couldn’t read the camera. Try a saved QR image.')}
+  }
+  tick()
+ }catch(e){
+  fail(e.name==='NotAllowedError'?'Camera access is off. Allow it in your browser or choose a QR image.':'Camera unavailable. Try your phone’s Camera app or a saved QR image.')
+ }
+}
+async function readImage(input){
+ const file=input.files[0]
+ input.value=''
+ if(!file)return
+ const url=URL.createObjectURL(file)
+ try{
+  const image=new Image();image.src=url
+  const [{decode}]=await Promise.all([loadQR(),image.decode()])
+  if(!input.isConnected||active)return
+  const ctx=document.createElement('canvas').getContext('2d',{willReadFrequently:true})
+  const link=readFrame(decode,ctx,image,image.naturalWidth,image.naturalHeight,1600)
+  if(!link||!validLink(link))throw Error()
+  acceptLink(link)
+ }catch{if(input.isConnected)$('#warning').textContent='Couldn’t find a matching setup code. Choose a clear image of the full QR code.'}
+ finally{URL.revokeObjectURL(url)}
+}
 function login(){
- nav.hidden=true;main.innerHTML='<section class="login">'+title('The Boyz')+scene('park')+'<p class="hand">Leo & Benny</p><form id="signin">'+(hasLink()?'':'<label>First time on this device? Open the private setup link or paste it here.<input type="password" id="pairing" autocomplete="off" placeholder="Private setup link" required></label>')+'<label>Enter your four-digit PIN<input id="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="4" pattern="[0-9]{4}" required></label><button class="primary">Open calendar</button></form><p id="warning" role="alert"></p></section>'
+ const needsLink=!hasLink()
+ const pairing='<div id="setupOptions"><h2>Connect this device</h2>'+
+  '<small>On a signed-in device, open <b>Settings → Set up another device</b>.</small>'+
+  btn('scanCode',qrMark+' Scan QR code','primary')+btn('readImage','Choose a QR image','secondary')+
+  '<details id="paste"><summary>Paste a private link</summary><label>Setup link<input id="pasteLink" type="password" autocomplete="off" placeholder="Paste link here"></label>'+btn('useLink','Continue','secondary')+'</details></div>'+
+  '<input type="file" accept="image/*" hidden id="pairImage"><input type="hidden" id="pairing">'+
+  '<div hidden id="readyPin"><small>Setup code received</small>'+btn('rescan','Use another code','mini')+'</div>'
+ nav.hidden=true
+ main.innerHTML='<section class="login'+(needsLink?' unpaired':'')+'">'+title('The Boyz')+scene('park')+
+  '<p class="hand">Leo & Benny</p>'+(needsLink?pairing:'')+
+  '<form id="signin" '+(needsLink?'hidden':'')+'><label>Enter your four-digit PIN<input id="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="4" pattern="[0-9]{4}" required></label><button class="primary">Open calendar</button></form><p id="warning" role="alert"></p></section>'
+ if(needsLink)$('#pairImage').onchange=e=>readImage(e.target)
  $('#signin').onsubmit=async e=>{
   e.preventDefault()
   const pin=$('#pin').value,link=$('#pairing')?.value
   const button=e.target.querySelector('button')
   button.disabled=true;button.textContent='Opening…';$('#warning').textContent=''
-  try{await api('login',{pin,link});await start()}catch(e){$('#warning').textContent=e.message;$('#pin').value='';await reset()}finally{button.disabled=false;button.textContent='Open calendar'}
+  if($('#readyPin button'))$('#readyPin button').disabled=true
+  try{await api('login',{pin,link});await start()}
+  catch(e){$('#warning').textContent=e.message;$('#pin').value='';await reset()}
+  finally{button.disabled=false;button.textContent='Open calendar';if($('#readyPin button'))$('#readyPin button').disabled=false}
  }
 }
 let lockTime=Date.now()
@@ -354,7 +473,7 @@ async function act(action,el){
  const [a,v,w]=action.split(':')
  if(busy)return
  if(a!=='undo')$('#toast').classList.remove('up')
- if(a==='close'){modal.close();return}
+ if(a==='close'){stopCamera();modal.close();return}
  if(a==='page'||a==='filter'||a==='goto'){
   modal.close();page=a==='page'?v:a==='filter'?'memories':'calendar'
   if(a==='filter')filter=v
@@ -425,14 +544,27 @@ async function act(action,el){
  if(a==='photoNext'||a==='photoPrev'){const list=filtered(),i=list.findIndex(p=>p.id===v);if(list.length)photo(list[(i+(a==='photoNext'?1:-1)+list.length)%list.length].id);return}
  if(a==='deletePic'){pending={[v]:null};return sheet('<h2>Remove this photo?</h2><p>The night and notes will stay.</p>'+btn('apply','Remove photo','danger')+btn('photo:'+v,'Cancel','secondary'))}
  if(a==='settings')return settings()
- if(a==='invite')return sheet('<h2>Set up another device</h2><p>Share this private link only with Leo and Benny’s other parent. Open it once per browser, then use the usual PIN. Anyone with the link could guess a four-digit PIN.</p>'+btn('sendLink','Share private link','primary')+btn('copyLink','Copy private link','secondary'))
+ if(a==='invite')return displayQR()
+ if(a==='scanCode')return scanCamera()
+ if(a==='readImage'){
+  stopCamera()
+  if(modal.open)modal.close()
+  $('#warning').textContent=''
+  $('#pairImage').click()
+  return
+ }
+ if(a==='useLink'){
+  try{acceptLink($('#pasteLink').value)}catch(e){$('#warning').textContent=e.message}
+  return
+ }
+ if(a==='rescan')return login()
  if(a==='sendLink'||a==='copyLink'){
   const url=invite()
   if(a==='sendLink'&&navigator.share)await navigator.share({title:'The Boyz',url})
   else{await navigator.clipboard.writeText(url);modal.close();toast('Private link copied')}
   return
  }
- if(a==='forgetPrompt')return sheet('<h2>Forget this device?</h2><p>You’ll need the private link again on this browser. Shared records stay in place.</p>'+btn('forget','Forget and lock','danger')+btn('close','Cancel'))
+ if(a==='forgetPrompt')return sheet('<h2>Forget this device?</h2><p>You’ll need the setup QR code or private link to connect this browser again. Shared records stay in place.</p>'+btn('forget','Forget and lock','danger')+btn('close','Cancel'))
  if(a==='forget'){forget();return act('lock')}
  if(a==='lock'){
   modal.close();modal.innerHTML='';active=false;undo=null;pending=null;rangeDraft=null;query='';filter='all';page='calendar';shown=month(now);nav.hidden=true
@@ -482,7 +614,7 @@ document.addEventListener('click',e=>{
  act(b.dataset.act,b).catch(err=>{if(err.name!=='AbortError')error(err)})
 })
 modal.addEventListener('cancel',e=>{if(busy)e.preventDefault()})
-modal.addEventListener('close',()=>{if(modal.open)return;modal.innerHTML='';if(active&&!busy)poll()})
+modal.addEventListener('close',()=>{if(modal.open)return;stopCamera();modal.innerHTML='';if(active&&!busy)poll()})
 let pointer
 main.addEventListener('touchstart',e=>{pointer=e.target.closest('#month')?e.touches[0]:null},{passive:true})
 main.addEventListener('touchend',e=>{
@@ -513,9 +645,12 @@ async function start(){
  }
 }
 onChange(poll)
-document.addEventListener('visibilitychange',poll)
+function hideSetup(){
+ if(scanner||$('#qrVideo')||$('#pairCode')){stopCamera();modal.close();modal.innerHTML=''}
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)hideSetup();else poll()})
 setInterval(poll,preview?30000:15000)
 document.addEventListener('input',()=>{lockTime=Date.now()})
-window.addEventListener('pagehide',()=>{if(active&&!busy)act('lock')})
+window.addEventListener('pagehide',()=>{hideSetup();if(active&&!busy)act('lock')})
 login()
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{})

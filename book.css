@@ -133,3 +133,20 @@ header+h1{margin-top:-6px}
 .resumeRow{display:block;padding:12px 4px}
 .scheduleSummary{font-size:1.1rem;font-weight:bold}
 .scheduleAlert{background:#ffe8c4;color:#683712;border-radius:12px;font:500 .93rem/1.45 system-ui;padding:10px}
+
+/* Private device setup */
+.login.unpaired{padding-top:clamp(22px,6dvh,64px)}
+.unpaired .scene{height:clamp(112px,22dvh,200px)}
+.unpaired .hand{margin:6px auto 17px}
+#setupOptions h2{margin-bottom:6px}
+#setupOptions small{max-width:32ch;margin:0 auto 19px}
+#setupOptions summary{font:600 .9rem system-ui;color:#7f411f;border:0;text-decoration:underline;text-underline-offset:4px}
+#setupOptions svg,.row span svg{margin-right:6px}
+#readyPin small{color:#3e6539;font-weight:bold}
+#readyPin button{margin:0 auto}
+.qrCard{width:min(100%,310px,47dvh);aspect-ratio:1;margin:16px auto;display:grid;place-items:center;background:white;border:1px solid #dfcbae;box-shadow:0 4px 16px #75381112;border-radius:18px;overflow:hidden}
+#pairCode{width:100%;height:auto}
+.qrCard + small{margin:12px auto 6px;max-width:30ch}
+#qrVideo{width:100%;height:min(45dvh,340px);border-radius:18px;background:#392b21;object-fit:contain}
+#camState{font:.94rem/1.4 system-ui;color:#704832}
+@media print{dialog:has(#pairCode),dialog:has(#qrVideo){display:none!important}}
